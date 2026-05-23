@@ -1,0 +1,214 @@
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>신나는 룰렛</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;700&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Inter', sans-serif; }
+        #canvas-container { position: relative; }
+        .pointer {
+            position: absolute;
+            top: -10px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 0;
+            height: 0;
+            border-left: 15px solid transparent;
+            border-right: 15px solid transparent;
+            border-top: 30px solid #ef4444;
+            z-index: 10;
+        }
+    </style>
+</head>
+<body class="bg-gray-100 min-h-screen flex flex-col items-center py-10 px-4">
+
+    <div class="max-w-md w-full bg-white rounded-2xl shadow-xl p-6 space-y-6">
+        <header class="text-center">
+            <h1 class="text-3xl font-bold text-gray-800">🎡 신나는 룰렛</h1>
+        </header>
+
+        <!-- 당첨 결과창 (상단) -->
+        <div id="resultBox" class="hidden text-center p-4 bg-yellow-50 border-2 border-yellow-200 rounded-xl animate-bounce">
+            <p class="text-sm text-yellow-700 font-semibold uppercase tracking-wider">오늘의 당첨!</p>
+            <h2 id="resultText" class="text-3xl font-bold text-gray-800"></h2>
+        </div>
+
+        <!-- 룰렛 캔버스 영역 -->
+        <div id="canvas-container" class="flex justify-center items-center py-4">
+            <div class="pointer"></div>
+            <canvas id="rouletteCanvas" width="350" height="350"></canvas>
+        </div>
+
+        <div class="flex flex-col space-y-4">
+            <button id="spinBtn" onclick="spin()" class="w-full bg-emerald-500 hover:bg-emerald-600 text-white font-extrabold text-xl py-4 rounded-xl shadow-lg transform active:scale-95 transition duration-150">
+                SPIN!
+            </button>
+        </div>
+
+        <!-- 하단 입력판 -->
+        <div class="space-y-3 pt-6 border-t border-gray-100">
+            <p class="text-sm text-gray-500 font-medium">내용 입력 (쉼표로 구분)</p>
+            <textarea id="itemInput" class="w-full p-4 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none transition" rows="3" placeholder="예: 민준, 서윤, 하준">민준, 서윤, 하준, 서연, 도윤, 지우, 주원, 하윤, 시우, 아윤</textarea>
+            <button onclick="updateItems()" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 rounded-xl transition duration-200">
+                룰렛판 업데이트
+            </button>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('rouletteCanvas');
+        const ctx = canvas.getContext('2d');
+        const resultBox = document.getElementById('resultBox');
+        const resultText = document.getElementById('resultText');
+        const spinBtn = document.getElementById('spinBtn');
+
+        let items = ["민준", "서윤", "하준", "서연", "도윤", "지우", "주원", "하윤", "시우", "아윤"];
+        let currentAngle = 0;
+        let isSpinning = false;
+        let lastSegmentIndex = -1;
+        const colors = ['#f87171', '#fb923c', '#fbbf24', '#4ade80', '#60a5fa', '#818cf8', '#a78bfa', '#f472b6'];
+
+        // 회전 시 "탁탁" 소리
+        const tickSynth = new Tone.MembraneSynth({
+            pitchDecay: 0.05,
+            octaves: 10,
+            oscillator: { type: "sine" },
+            envelope: { attack: 0.001, decay: 0.1, sustain: 0.01, release: 0.1 }
+        }).toDestination();
+
+        // [수정] 피아노 스타일 '딩동댕' 사운드 설정
+        const winSynth = new Tone.PolySynth(Tone.Synth).toDestination();
+        winSynth.set({
+            oscillator: { type: "triangle" }, // 피아노 건반의 배음과 유사한 삼각파 사용
+            envelope: { 
+                attack: 0.005,  // 매우 빠른 어택 (건반 타건 느낌)
+                decay: 0.4, 
+                sustain: 0.2, 
+                release: 1.2    // 부드러운 잔향
+            }
+        });
+
+        function drawWheel() {
+            const numSegments = items.length;
+            const arcSize = (2 * Math.PI) / numSegments;
+            const centerX = canvas.width / 2;
+            const centerY = canvas.height / 2;
+            const radius = canvas.width / 2 - 10;
+
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            items.forEach((item, i) => {
+                const angle = currentAngle + i * arcSize;
+                
+                ctx.beginPath();
+                ctx.fillStyle = colors[i % colors.length];
+                ctx.moveTo(centerX, centerY);
+                ctx.arc(centerX, centerY, radius, angle, angle + arcSize);
+                ctx.lineTo(centerX, centerY);
+                ctx.fill();
+                ctx.strokeStyle = "#ffffff";
+                ctx.lineWidth = 2;
+                ctx.stroke();
+
+                ctx.save();
+                ctx.translate(centerX, centerY);
+                ctx.rotate(angle + arcSize / 2);
+                ctx.textAlign = "right";
+                ctx.fillStyle = "#fff";
+                ctx.font = "bold 18px Inter";
+                ctx.fillText(item, radius - 30, 8);
+                ctx.restore();
+            });
+        }
+
+        function updateItems() {
+            const input = document.getElementById('itemInput').value;
+            if (input.trim()) {
+                items = input.split(',').map(item => item.trim()).filter(item => item !== "");
+                currentAngle = 0;
+                resultBox.classList.add('hidden');
+                drawWheel();
+            }
+        }
+
+        async function spin() {
+            if (isSpinning) return;
+            if (items.length < 2) return;
+
+            // 사용자 상호작용 후 오디오 활성화
+            await Tone.start();
+
+            isSpinning = true;
+            resultBox.classList.add('hidden');
+            spinBtn.disabled = true;
+            spinBtn.classList.add('opacity-50');
+
+            const startSpinTime = Date.now();
+            const spinDuration = 5000; 
+            const initialVelocity = 0.12 + Math.random() * 0.04;
+
+            function animate() {
+                const elapsed = Date.now() - startSpinTime;
+                const progress = elapsed / spinDuration;
+
+                if (progress < 1) {
+                    const velocity = initialVelocity * Math.pow(1 - progress, 2.5);
+                    currentAngle += velocity;
+                    
+                    checkTickSound();
+                    drawWheel();
+                    requestAnimationFrame(animate);
+                } else {
+                    finalizeSpin();
+                }
+            }
+            animate();
+        }
+
+        function checkTickSound() {
+            const arcSize = (2 * Math.PI) / items.length;
+            const totalRotation = currentAngle % (Math.PI * 2);
+            const pointerAngle = 1.5 * Math.PI;
+            
+            let currentIndex = Math.floor((pointerAngle - totalRotation) / arcSize);
+            currentIndex = (currentIndex % items.length + items.length) % items.length;
+
+            if (currentIndex !== lastSegmentIndex) {
+                tickSynth.triggerAttackRelease("C2", "16n");
+                lastSegmentIndex = currentIndex;
+            }
+        }
+
+        function finalizeSpin() {
+            isSpinning = false;
+            spinBtn.disabled = false;
+            spinBtn.classList.remove('opacity-50');
+
+            const totalRotation = currentAngle % (Math.PI * 2);
+            const arcSize = (2 * Math.PI) / items.length;
+            const pointerAngle = 1.5 * Math.PI;
+            
+            let winningIndex = Math.floor((pointerAngle - totalRotation) / arcSize);
+            winningIndex = (winningIndex % items.length + items.length) % items.length;
+            
+            const winner = items[winningIndex];
+
+            resultText.innerText = `${winner}`;
+            resultBox.classList.remove('hidden');
+            
+            // [수정] 피아노 '딩-동-댕' 멜로디 (도-미-솔)
+            const now = Tone.now();
+            winSynth.triggerAttackRelease("C5", "8n", now);         // 딩 (도)
+            winSynth.triggerAttackRelease("E5", "8n", now + 0.2);   // 동 (미)
+            winSynth.triggerAttackRelease("G5", "2n", now + 0.4);   // 댕~ (솔)
+        }
+
+        window.onload = () => {
+            drawWheel();
+        };
+    </script>
+</body>
+</html>
